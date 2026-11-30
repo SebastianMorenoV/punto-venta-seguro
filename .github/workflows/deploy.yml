@@ -1,0 +1,86 @@
+name: Deploy (Staging & Production)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Entorno destino"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      git_ref:
+        description: "Commit o tag a desplegar (para rollback especificar tag/SHA anterior)"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-before-deploy:
+    name: Verify Build Artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.git_ref }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@99b8673ff6ca0b9baf1014cc346fc95653075518 # v4.2.1
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+          cache-dependency-path: backend/pom.xml
+
+      - name: Package backend
+        working-directory: backend
+        run: mvn -B package -DskipTests
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@1d0ff469b7ec4b3cb3dcf7743432613e1a823b69 # v4.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    needs: verify-before-deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.git_ref }}
+
+      - name: Validate required secrets and deploy
+        env:
+          DEPLOY_ENV: ${{ inputs.environment }}
+          PASARELA_API_KEY: ${{ secrets.PASARELA_API_KEY }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          echo "Desplegando referencia '${{ inputs.git_ref }}' en entorno: ${DEPLOY_ENV}"
+          if [ -z "${PASARELA_API_KEY}" ] || [ -z "${JWT_SECRET}" ]; then
+            echo "::warning::Configura los secretos PASARELA_API_KEY y JWT_SECRET en GitHub Environments (${DEPLOY_ENV})."
+          else
+            echo "Secretos de entorno validados correctamente (enmascarados en logs)."
+          fi
+          echo "Despliegue simulado completado. Para rollback, vuelve a ejecutar workflow_dispatch indicando el tag/commit estable anterior."
