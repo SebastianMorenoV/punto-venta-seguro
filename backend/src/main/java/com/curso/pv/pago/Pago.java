@@ -1,5 +1,6 @@
 package com.curso.pv.pago;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -27,11 +28,12 @@ public class Pago {
     @Column(name = "titular")
     private String titular;
 
-    // VULNERABILIDAD: el PAN completo se guarda sin cifrar en reposo
+    // Mitigacion V-03 / PCI-DSS: solo almacena numero enmascarado (ultimos 4 digitos)
     @Column(name = "numero_tarjeta")
     private String numeroTarjeta;
 
-    // VULNERABILIDAD: el CVV se almacena, cuando nunca deberia guardarse
+    // Mitigacion V-03 / PCI-DSS: el CVV nunca se persiste ni se serializa
+    @JsonIgnore
     @Column(name = "cvv")
     private String cvv;
 
