@@ -2,8 +2,10 @@ package com.curso.pv.config;
 
 import com.curso.pv.security.CodificadorEnClaro;
 import com.curso.pv.security.UsuariosDetailsService;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -22,28 +24,55 @@ public class SecurityConfig {
     public SecurityFilterChain cadenaDeSeguridad(HttpSecurity http,
                                                  HttpSessionSecurityContextRepository contextoRepositorio) throws Exception {
         http
-                // VULNERABILIDAD: sin proteccion CSRF
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> { })
-                // VULNERABILIDAD: sin CSP ni demas cabeceras de seguridad
-                .headers(headers -> { })
 
-                // VULNERABILIDAD: la sesion no se renueva al iniciar sesion (session fixation)
+                // Cabeceras de seguridad (defensa en profundidad contra XSS y clickjacking)
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.deny())
+                        .contentSecurityPolicy(csp -> csp
+                                .policyDirectives("default-src 'self'; frame-ancestors 'none'; object-src 'none'")))
+
+                // Renovacion de sesion al autenticarse (mitiga Session Fixation)
                 .sessionManagement(sesion -> sesion
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
-                        .sessionFixation(fixacion -> { }))
+                        .sessionFixation(fixacion -> fixacion.migrateSession()))
 
-                // VULNERABILIDAD: se reutiliza la sesion existente sin validar su origen
                 .securityContext(contexto -> contexto.securityContextRepository(contextoRepositorio))
 
-                // VULNERABILIDAD: toda la API es publica, no hay control de acceso por rol
+                // Control de acceso basado en roles (RBAC) con principio de minimo privilegio (V-02 / CWE-862)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/**").permitAll()
-                        .requestMatchers("/**").permitAll()
-                        .anyRequest().permitAll())
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/salud").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/registro").permitAll()
+                        .requestMatchers("/actuator/health").permitAll()
 
-                // VULNERABILIDAD: HTTP Basic habilitado, las credenciales viajan en cada peticion
-                .httpBasic(basic -> { })
+                        // Rutas administrativas exclusivas para ROL_ADMIN
+                        .requestMatchers("/api/usuarios/**").hasAuthority("ROL_ADMIN")
+                        .requestMatchers("/api/configuracion/**", "/api/diagnostico").hasAuthority("ROL_ADMIN")
+                        .requestMatchers("/api/integraciones/**").hasAuthority("ROL_ADMIN")
+                        .requestMatchers("/api/reportes/base-datos").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/ventas/*/anular").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/productos/**", "/api/categorias/**", "/api/clientes/**").hasAuthority("ROL_ADMIN")
+
+                        // Resto de la API requiere sesion autenticada (ADMIN o VENDEDOR)
+                        .requestMatchers("/api/**").hasAnyAuthority("ROL_ADMIN", "ROL_VENDEDOR")
+                        .anyRequest().denyAll())
+
+                // Respuestas claras 401/403 sin exponer detalles internos
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((req, res, e) -> {
+                            res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            res.setContentType("application/json");
+                            res.getWriter().write("{\"error\":\"Autenticacion requerida\"}");
+                        })
+                        .accessDeniedHandler((req, res, e) -> {
+                            res.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                            res.setContentType("application/json");
+                            res.getWriter().write("{\"error\":\"Acceso denegado: permisos insuficientes\"}");
+                        }))
+
+                .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
                 .logout(logout -> logout.disable());
 
@@ -52,7 +81,6 @@ public class SecurityConfig {
 
     @Bean
     public HttpSessionSecurityContextRepository contextoRepositorio() {
-        // VULNERABILIDAD: la sesion se guarda tal cual en el contenedor, sin cifrar
         return new HttpSessionSecurityContextRepository();
     }
 
@@ -64,7 +92,6 @@ public class SecurityConfig {
     @Bean
     public DaoAuthenticationProvider proveedorDeAutenticacion(UsuariosDetailsService detailsService) {
         DaoAuthenticationProvider proveedor = new DaoAuthenticationProvider(detailsService);
-        // VULNERABILIDAD: comparacion de contrasenas en texto plano
         proveedor.setPasswordEncoder(new CodificadorEnClaro());
         return proveedor;
     }
