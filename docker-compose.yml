@@ -1,4 +1,4 @@
-name: punto-venta-no-seguro
+name: punto-venta-seguro
 
 services:
 
@@ -7,23 +7,21 @@ services:
     container_name: pv-mysql
     restart: unless-stopped
     environment:
-      # VULNERABILIDAD: usuario root con password debil
-      MYSQL_ROOT_PASSWORD: root123
-      MYSQL_DATABASE: punto_venta
-      MYSQL_USER: app
-      MYSQL_PASSWORD: app123
+      # Mitigacion V-05: credenciales inyectadas por entorno (.env ignorado en git)
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define MYSQL_ROOT_PASSWORD en .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-punto_venta}
+      MYSQL_USER: ${MYSQL_APP_USER:-app}
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:?Define MYSQL_APP_PASSWORD en .env}
     command: >
-      --local-infile=1
-      --log-bin-trust-function-creators=1
-      --skip-name-resolve=0
+      --local-infile=0
     ports:
-      - "3307:3306"
+      - "127.0.0.1:${PUERTO_MYSQL:-3307}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -41,11 +39,19 @@ services:
       mysql:
         condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/punto_venta?useSSL=false&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root123
+      # Mitigacion V-05: principio de minimo privilegio (usuario app, nunca root)
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-punto_venta}?useSSL=false&allowPublicKeyRetrieval=true
+      DB_USER: ${MYSQL_APP_USER:-app}
+      DB_PASSWORD: ${MYSQL_APP_PASSWORD:?Define MYSQL_APP_PASSWORD en .env}
+      PASARELA_API_KEY: ${PASARELA_API_KEY:-}
+      PASARELA_SECRET: ${PASARELA_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      SMTP_USER: ${SMTP_USER:-admin@puntoventa.local}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      FACTURACION_API_TOKEN: ${FACTURACION_API_TOKEN:-}
+      APP_ENTORNO: ${APP_ENTORNO:-produccion}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${PUERTO_BACKEND:-8080}:8080"
     volumes:
       - ./backend/logs:/app/logs
       - ./backend/uploads:/app/uploads
@@ -61,21 +67,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "5173:80"
-    networks:
-      - pv-net
-
-  adminer:
-    image: adminer:5
-    container_name: pv-adminer
-    restart: unless-stopped
-    environment:
-      ADMINER_DEFAULT_SERVER: mysql
-    ports:
-      - "8081:8080"
-    depends_on:
-      mysql:
-        condition: service_healthy
+      - "127.0.0.1:${PUERTO_FRONTEND:-5173}:80"
     networks:
       - pv-net
 
