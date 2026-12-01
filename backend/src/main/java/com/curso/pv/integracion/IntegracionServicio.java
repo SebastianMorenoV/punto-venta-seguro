@@ -5,91 +5,148 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.InetAddress;
+import java.net.URI;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class IntegracionServicio {
 
     private static final Logger log = LoggerFactory.getLogger(IntegracionServicio.class);
 
+    // Mitigacion V-04 (CWE-918): lista blanca estricta de dominios permitidos para integraciones salientes
+    private static final Map<String, String> DOMINIOS_PERMITIDOS = Map.of(
+            "api.github.com", "https://api.github.com",
+            "api.exchangerate-api.com", "https://api.exchangerate-api.com"
+    );
+
+    private static final Set<String> ESQUEMAS_PERMITIDOS = Set.of("https");
+
     private final RestTemplate cliente = new RestTemplate();
 
-    /**
-     * VULNERABILIDAD (SSRF): el backend realiza la peticion a una URL que elige
-     * el usuario sin ninguna validacion. Permite:
-     *   - alcanzar servicios internos (localhost, red interna)
-     *   - consultar metadatos de la nube en 169.254.169.254
-     *   - leer archivos locales con el esquema file://
-     *   - redirigir el trafico a terceros (pivote para escanear puertos)
-     */
+    public URI validarUrlPermitida(String url) {
+        if (url == null || url.isBlank()) {
+            throw new IllegalArgumentException("URL vacia o invalida");
+        }
+
+        URI uri;
+        try {
+            uri = URI.create(url.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Formato de URL invalido");
+        }
+
+        String esquema = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        if (!ESQUEMAS_PERMITIDOS.contains(esquema)) {
+            throw new IllegalArgumentException("Solo se permite el esquema HTTPS");
+        }
+
+        if (uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("No se permiten credenciales embebidas en la URL");
+        }
+
+        int puerto = uri.getPort();
+        if (puerto != -1 && puerto != 443) {
+            throw new IllegalArgumentException("Solo se permite el puerto HTTPS estandar (443)");
+        }
+
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        String baseSegura = DOMINIOS_PERMITIDOS.get(host);
+        if (baseSegura == null) {
+            throw new IllegalArgumentException("Destino no autorizado por la lista blanca de integraciones");
+        }
+
+        validarIpNoInterna(host);
+
+        String ruta = uri.getRawPath() != null ? uri.getRawPath() : "";
+        if (ruta.contains("..")) {
+            throw new IllegalArgumentException("Ruta no permitida");
+        }
+
+        return URI.create(baseSegura + ruta);
+    }
+
+    private void validarIpNoInterna(String host) {
+        try {
+            InetAddress[] direcciones = InetAddress.getAllByName(host);
+            for (InetAddress ip : direcciones) {
+                if (esIpInternaOReservada(ip)) {
+                    throw new IllegalArgumentException("Bloqueado acceso a direccion IP interna o reservada");
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("No fue posible resolver el host externo de forma segura");
+        }
+    }
+
+    static boolean esIpInternaOReservada(InetAddress ip) {
+        if (ip.isAnyLocalAddress()
+                || ip.isLoopbackAddress()
+                || ip.isLinkLocalAddress()
+                || ip.isSiteLocalAddress()
+                || ip.isMulticastAddress()) {
+            return true;
+        }
+        byte[] bytes = ip.getAddress();
+        if (bytes.length == 4) {
+            int b0 = bytes[0] & 0xFF;
+            int b1 = bytes[1] & 0xFF;
+            // 100.64.0.0/10 (CGNAT) y 169.254.0.0/16 (cloud metadata)
+            if (b0 == 100 && (b1 >= 64 && b1 <= 127)) {
+                return true;
+            }
+            if (b0 == 169 && b1 == 254) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Map<String, Object> consultarUrl(String url) {
+        URI destinoSeguro = validarUrlPermitida(url);
         Map<String, Object> respuesta = new HashMap<>();
 
-        // VULNERABILIDAD: se registra la URL solicitada en el log
-        log.info("Consultando URL externa solicitada por el cliente: {}", url);
-
         try {
-            String cuerpo = cliente.getForObject(url, String.class);
-
-            respuesta.put("url", url);
+            String cuerpo = cliente.getForObject(destinoSeguro, String.class);
+            respuesta.put("host", destinoSeguro.getHost());
             respuesta.put("estado", "OK");
-            // VULNERABILIDAD: se devuelve el contenido completo de la respuesta interna
-            respuesta.put("contenido", cuerpo);
             respuesta.put("longitud", cuerpo != null ? cuerpo.length() : 0);
         } catch (Exception error) {
-            respuesta.put("url", url);
+            log.warn("Error al consultar integracion externa host={}", destinoSeguro.getHost());
+            respuesta.put("host", destinoSeguro.getHost());
             respuesta.put("estado", "ERROR");
-            // VULNERABILIDAD: se filtra el detalle del error, que revela la topologia interna
-            respuesta.put("error", error.getMessage());
+            respuesta.put("error", "Error al comunicarse con el servicio externo autorizado");
         }
 
         return respuesta;
     }
 
-    /**
-     * VULNERABILIDAD (SSRF con metodo POST): misma vulnerabilidad que consultarUrl,
-     * pero permite enviar un cuerpo y cabeceras al servicio interno.
-     */
     public Map<String, Object> enviarPost(String url, Map<String, Object> cuerpo) {
+        URI destinoSeguro = validarUrlPermitida(url);
         Map<String, Object> respuesta = new HashMap<>();
 
-        log.info("POST a URL externa solicitada por el cliente: {}", url);
-
         try {
-            String resultado = cliente.postForObject(url, cuerpo, String.class);
-            respuesta.put("url", url);
+            String resultado = cliente.postForObject(destinoSeguro, cuerpo, String.class);
+            respuesta.put("host", destinoSeguro.getHost());
             respuesta.put("estado", "OK");
-            respuesta.put("contenido", resultado);
+            respuesta.put("longitud", resultado != null ? resultado.length() : 0);
         } catch (Exception error) {
-            respuesta.put("url", url);
+            log.warn("Error al enviar POST a integracion externa host={}", destinoSeguro.getHost());
+            respuesta.put("host", destinoSeguro.getHost());
             respuesta.put("estado", "ERROR");
-            respuesta.put("error", error.getMessage());
+            respuesta.put("error", "Error al enviar datos al servicio externo autorizado");
         }
 
         return respuesta;
     }
 
-    /**
-     * VULNERABILIDAD: verifica si un host responde, lo que sirve para escanear
-     * puertos y descubrir servicios internos de la red del contenedor.
-     */
+    // Mitigacion V-04: deshabilitar el escaneo arbitrario de puertos internos
     public Map<String, Object> verificarHost(String host, Integer puerto) {
-        Map<String, Object> respuesta = new HashMap<>();
-        String url = "http://" + host + ":" + puerto + "/";
-
-        try {
-            cliente.getForObject(url, String.class);
-            respuesta.put("host", host);
-            respuesta.put("puerto", puerto);
-            respuesta.put("abierto", true);
-        } catch (Exception error) {
-            respuesta.put("host", host);
-            respuesta.put("puerto", puerto);
-            respuesta.put("abierto", false);
-            respuesta.put("error", error.getMessage());
-        }
-
-        return respuesta;
+        throw new SecurityException("El escaneo de hosts y puertos internos esta deshabilitado por seguridad");
     }
 }
