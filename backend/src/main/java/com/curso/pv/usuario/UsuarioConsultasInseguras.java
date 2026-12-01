@@ -4,12 +4,10 @@ import com.curso.pv.common.ConsultasInseguras;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
 
 /**
- * VULNERABILIDAD (SQLi) critica: la autenticacion busca el usuario concatenando
- * el username en el SQL. Un usuario anonimo puede elegir con que usuario se
- * autentica enviando: ' UNION SELECT id,'admin','admin','Administrador',
- * 'admin@curso.local','ROL_ADMIN',true,NOW(),NOW() FROM usuarios --
+ * Consultas de usuarios endurecidas mediante parametros vinculados (mitigacion V-01 / CWE-89).
  */
 @Repository
 public class UsuarioConsultasInseguras {
@@ -21,24 +19,25 @@ public class UsuarioConsultasInseguras {
     }
 
     public Usuario porUsername(String username) {
-        String sql = "SELECT * FROM usuarios WHERE username = '" + ConsultasInseguras.crudo(username) + "'";
-        List<?> resultado = consultas.ejecutar(sql, Usuario.class);
+        if (username == null || username.isBlank()) {
+            return null;
+        }
+        String sql = "SELECT * FROM usuarios WHERE username = :username";
+        List<?> resultado = consultas.ejecutarParametrizada(sql, Usuario.class, Map.of("username", username));
         return resultado.isEmpty() ? null : (Usuario) resultado.get(0);
     }
 
     public List<?> buscar(String texto) {
-        // La condicion va sin parentesis alrededor del OR: si los hubiera, el
-        // atacante tendria que cerrarlos a mano (%') antes de agregar el UNION.
-        String valor = ConsultasInseguras.crudo(texto);
+        String patron = ConsultasInseguras.patronLike(texto);
         String sql = "SELECT * FROM usuarios "
-                + "WHERE LOWER(nombre) LIKE '%" + valor + "%' "
-                + "OR LOWER(username) LIKE '%" + valor + "%' "
+                + "WHERE LOWER(nombre) LIKE :patron "
+                + "OR LOWER(username) LIKE :patron "
                 + "ORDER BY nombre";
-        return consultas.ejecutar(sql, Usuario.class);
+        return consultas.ejecutarParametrizada(sql, Usuario.class, Map.of("patron", patron));
     }
 
     public List<?> porRol(String rol) {
-        String sql = "SELECT * FROM usuarios WHERE rol = '" + ConsultasInseguras.crudo(rol) + "' AND activo = true ORDER BY nombre";
-        return consultas.ejecutar(sql, Usuario.class);
+        String sql = "SELECT * FROM usuarios WHERE rol = :rol AND activo = true ORDER BY nombre";
+        return consultas.ejecutarParametrizada(sql, Usuario.class, Map.of("rol", rol == null ? "" : rol));
     }
 }

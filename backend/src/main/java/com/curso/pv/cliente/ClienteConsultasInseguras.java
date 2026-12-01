@@ -4,11 +4,10 @@ import com.curso.pv.common.ConsultasInseguras;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
 
 /**
- * VULNERABILIDAD (SQLi): la busqueda de clientes concatena el texto del cliente.
- * Ademas el endpoint es publico, por lo que cualquiera puede enumerar la base
- * de clientes (nombre, documento, email y telefono).
+ * Consultas de clientes endurecidas mediante parametros vinculados (V-01 / CWE-89).
  */
 @Repository
 public class ClienteConsultasInseguras {
@@ -20,10 +19,10 @@ public class ClienteConsultasInseguras {
     }
 
     public List<?> buscar(String texto) {
-        String valor = ConsultasInseguras.crudo(texto);
+        String patron = ConsultasInseguras.patronLike(texto);
         String sql = "SELECT * FROM clientes "
-                + "WHERE (LOWER(nombre) LIKE '%" + valor + "%' OR documento LIKE '%" + valor + "%') "
+                + "WHERE (LOWER(nombre) LIKE :patron OR LOWER(documento) LIKE :patron) "
                 + "AND activo = true ORDER BY nombre";
-        return consultas.ejecutar(sql, Cliente.class);
+        return consultas.ejecutarParametrizada(sql, Cliente.class, Map.of("patron", patron));
     }
 }

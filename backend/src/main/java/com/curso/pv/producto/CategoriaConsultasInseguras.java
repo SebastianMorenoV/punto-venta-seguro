@@ -4,6 +4,7 @@ import com.curso.pv.common.ConsultasInseguras;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
 
 @Repository
 public class CategoriaConsultasInseguras {
@@ -15,8 +16,8 @@ public class CategoriaConsultasInseguras {
     }
 
     public List<?> buscar(String texto) {
-        String valor = ConsultasInseguras.crudo(texto);
-        String sql = "SELECT * FROM categorias WHERE LOWER(nombre) LIKE '%" + valor + "%' ORDER BY nombre";
-        return consultas.ejecutar(sql, Categoria.class);
+        String patron = ConsultasInseguras.patronLike(texto);
+        String sql = "SELECT * FROM categorias WHERE LOWER(nombre) LIKE :patron ORDER BY nombre";
+        return consultas.ejecutarParametrizada(sql, Categoria.class, Map.of("patron", patron));
     }
 }

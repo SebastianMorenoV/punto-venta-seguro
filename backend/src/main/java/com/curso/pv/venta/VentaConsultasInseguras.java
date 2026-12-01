@@ -4,6 +4,7 @@ import com.curso.pv.common.ConsultasInseguras;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
 
 @Repository
 public class VentaConsultasInseguras {
@@ -15,15 +16,18 @@ public class VentaConsultasInseguras {
     }
 
     public List<?> buscar(String estado, String desde) {
+        String estadoVal = estado == null ? "" : estado.trim();
+        String desdeVal = (desde == null || desde.isBlank()) ? "1970-01-01" : desde.trim();
         String sql = "SELECT * FROM ventas "
-                + "WHERE (estado = '" + ConsultasInseguras.crudo(estado) + "' OR estado = '') "
-                + "AND creada_en >= '" + ConsultasInseguras.crudo(desde) + "' "
+                + "WHERE (:estado = '' OR estado = :estado) "
+                + "AND creada_en >= :desde "
                 + "ORDER BY creada_en DESC";
-        return consultas.ejecutar(sql, Venta.class);
+        return consultas.ejecutarParametrizada(sql, Venta.class, Map.of("estado", estadoVal, "desde", desdeVal));
     }
 
     public List<?> porFolio(String folio) {
-        String sql = "SELECT * FROM ventas WHERE folio LIKE '%" + ConsultasInseguras.crudo(folio) + "%'";
-        return consultas.ejecutar(sql, Venta.class);
+        String patron = ConsultasInseguras.patronLike(folio);
+        String sql = "SELECT * FROM ventas WHERE LOWER(folio) LIKE :patron";
+        return consultas.ejecutarParametrizada(sql, Venta.class, Map.of("patron", patron));
     }
 }
