@@ -6,7 +6,7 @@ export default function Reportes() {
   const [resumen, setResumen] = useState(null)
   const [tablas, setTablas] = useState([])
   const [filtros, setFiltros] = useState({ desde: '2000-01-01', hasta: '2099-12-31', estado: 'COMPLETADA' })
-  const [url, setUrl] = useState('http://169.254.169.254/latest/meta-data/')
+  const [url, setUrl] = useState('https://api.exchangerate-api.com/v4/latest/USD')
   const [salida, setSalida] = useState(null)
   const [error, setError] = useState(null)
 
