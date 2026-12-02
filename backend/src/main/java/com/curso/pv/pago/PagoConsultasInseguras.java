@@ -4,10 +4,10 @@ import com.curso.pv.common.ConsultasInseguras;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
 
 /**
- * VULNERABILIDAD (SQLi): permite buscar pagos por el numero de tarjeta completo,
- * lo que expone los PAN guardados en claro.
+ * Consultas de pagos endurecidas mediante parametros vinculados (V-01 / CWE-89).
  */
 @Repository
 public class PagoConsultasInseguras {
@@ -19,7 +19,8 @@ public class PagoConsultasInseguras {
     }
 
     public List<?> porTarjeta(String numero) {
-        String sql = "SELECT * FROM pagos WHERE numero_tarjeta = '" + ConsultasInseguras.crudo(numero) + "'";
-        return consultas.ejecutar(sql, Pago.class);
+        String sql = "SELECT * FROM pagos WHERE numero_tarjeta = :numero";
+        return consultas.ejecutarParametrizada(sql, Pago.class,
+                Map.of("numero", numero == null ? "" : numero.trim()));
     }
 }
