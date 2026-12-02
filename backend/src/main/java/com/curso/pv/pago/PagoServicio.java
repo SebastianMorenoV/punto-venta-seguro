@@ -20,10 +20,12 @@ public class PagoServicio {
 
     private static final Logger log = LoggerFactory.getLogger(PagoServicio.class);
 
-    // VULNERABILIDAD: credenciales de la pasarela escritas directamente en el codigo
-    // (Se removio el prefijo sk_live_ bloqueado por GitHub Push Protection)
-    private final String apiKey = "demo-pasarela-key-insegura-en-codigo";
-    private final String apiSecret = "s3cr3t-pasarela-que-nunca-deberia-estar-aqui";
+    // Mitigacion V-03: credenciales obtenidas por configuracion externa, nunca hardcodeadas
+    @Value("${app.pasarela-api-key:}")
+    private String apiKey;
+
+    @Value("${app.pasarela-secret:}")
+    private String apiSecret;
 
     private final PagoRepositorio pagos;
     private final PagoConsultasInseguras consultas;
@@ -43,11 +45,6 @@ public class PagoServicio {
         this.usuarioActual = usuarioActual;
     }
 
-    /**
-     * VULNERABILIDAD: la pasarela es simulada, pero el backend guarda el PAN y el
-     * CVV completos sin cifrar y devuelve la respuesta con toda la informacion.
-     * Tampoco hay validacion de tarjeta ni verificacion de firma de la peticion.
-     */
     @Transactional
     public Map<String, Object> procesar(Map<String, Object> datos) {
         Map<String, Object> respuesta = new HashMap<>();
@@ -56,14 +53,13 @@ public class PagoServicio {
         String metodo = (String) datos.getOrDefault("metodo", "TARJETA");
         String titular = (String) datos.get("titular");
         String numeroTarjeta = (String) datos.get("numeroTarjeta");
-        String cvv = (String) datos.get("cvv");
         String vencimiento = (String) datos.get("fechaVencimiento");
 
-        // VULNERABILIDAD: datos de tarjeta escritos en el log del contenedor
-        log.info("Procesando pago con la pasarela apiKey={} apiSecret={} tarjeta={} cvv={} titular={}",
-                apiKey, apiSecret, numeroTarjeta, cvv, titular);
+        String tarjetaEnmascarada = enmascararTarjeta(numeroTarjeta);
 
-        // VULNERABILIDAD: no se valida que la venta exista ni que el monto coincida
+        // Mitigacion V-03: nunca escribir PAN, CVV ni credenciales de pasarela en logs
+        log.info("Procesando pago solicitado");
+
         BigDecimal monto = datos.get("monto") != null
                 ? new BigDecimal(String.valueOf(datos.get("monto")))
                 : BigDecimal.ZERO;
@@ -72,8 +68,7 @@ public class PagoServicio {
         pago.setVentaId(ventaId);
         pago.setMetodo(metodo);
         pago.setTitular(titular);
-        pago.setNumeroTarjeta(numeroTarjeta);
-        pago.setCvv(cvv);
+        pago.setNumeroTarjeta(tarjetaEnmascarada);
         pago.setFechaVencimiento(vencimiento);
         pago.setMonto(monto);
         pago.setEstado("APROBADO");
@@ -81,21 +76,23 @@ public class PagoServicio {
 
         Pago guardado = pagos.save(pago);
 
-        // VULNERABILIDAD: la auditoria almacena el payload con los datos de la tarjeta
+        Map<String, Object> detalleAuditoria = Map.of(
+                "ventaId", ventaId,
+                "metodo", metodo,
+                "monto", monto,
+                "tarjeta", tarjetaEnmascarada,
+                "referencia", guardado.getReferencia()
+        );
         auditoria.registrar(usuarioActual.id(), usuarioActual.username(), "PAGO", "VENTA",
-                ventaId, datos);
+                ventaId, detalleAuditoria);
 
         respuesta.put("estado", guardado.getEstado());
         respuesta.put("referencia", guardado.getReferencia());
         respuesta.put("monto", guardado.getMonto());
-        // VULNERABILIDAD: se devuelve el numero completo de la tarjeta al cliente
-        respuesta.put("numeroTarjeta", guardado.getNumeroTarjeta());
-        respuesta.put("cvv", guardado.getCvv());
-        respuesta.put("apiKeyUtilizada", apiKey);
+        respuesta.put("numeroTarjeta", tarjetaEnmascarada);
         return respuesta;
     }
 
-    // VULNERABILIDAD: expone todos los pagos con PAN y CVV a cualquier solicitante
     @Transactional(readOnly = true)
     public List<Pago> listar() {
         return pagos.findAll();
@@ -106,19 +103,20 @@ public class PagoServicio {
         return pagos.findByVentaId(ventaId);
     }
 
-    // VULNERABILIDAD: permite enumerar las tarjetas guardadas en la base
     @Transactional(readOnly = true)
     public List<?> porTarjeta(String numero) {
-        return consultas.porTarjeta(numero);
+        return consultas.porTarjeta(enmascararTarjeta(numero));
     }
 
-    // VULNERABILIDAD: expone la configuracion de credenciales de la pasarela
+    // Mitigacion V-03: no exponer apiKey ni apiSecret de la pasarela
     public Map<String, Object> configuracionPasarela() {
         Map<String, Object> configuracion = new HashMap<>();
-        configuracion.put("apiKey", apiKey);
-        configuracion.put("apiSecret", apiSecret);
         configuracion.put("endpoint", "https://api.pasarela-simulada.local/v1/cobros");
-        configuracion.put("modo", "produccion");
+        configuracion.put("credencialesConfiguradas", apiKey != null && !apiKey.isBlank() && apiSecret != null && !apiSecret.isBlank());
         return configuracion;
+    }
+
+    public static String enmascararTarjeta(String numeroTarjeta) {
+        return Pago.enmascararNumeroTarjeta(numeroTarjeta);
     }
 }

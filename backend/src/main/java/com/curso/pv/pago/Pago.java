@@ -27,13 +27,9 @@ public class Pago {
     @Column(name = "titular")
     private String titular;
 
-    // VULNERABILIDAD: el PAN completo se guarda sin cifrar en reposo
+    // Mitigacion V-03 / PCI-DSS: solo almacena numero enmascarado (ultimos 4 digitos)
     @Column(name = "numero_tarjeta")
     private String numeroTarjeta;
-
-    // VULNERABILIDAD: el CVV se almacena, cuando nunca deberia guardarse
-    @Column(name = "cvv")
-    private String cvv;
 
     @Column(name = "fecha_vencimiento")
     private String fechaVencimiento;
@@ -83,19 +79,22 @@ public class Pago {
     }
 
     public String getNumeroTarjeta() {
-        return numeroTarjeta;
+        return enmascararNumeroTarjeta(numeroTarjeta);
+    }
+
+    public static String enmascararNumeroTarjeta(String numeroTarjeta) {
+        if (numeroTarjeta == null || numeroTarjeta.isBlank()) {
+            return null;
+        }
+        String digitos = numeroTarjeta.replaceAll("\\D", "");
+        if (digitos.length() < 4) {
+            return "****";
+        }
+        return "****-****-****-" + digitos.substring(digitos.length() - 4);
     }
 
     public void setNumeroTarjeta(String numeroTarjeta) {
         this.numeroTarjeta = numeroTarjeta;
-    }
-
-    public String getCvv() {
-        return cvv;
-    }
-
-    public void setCvv(String cvv) {
-        this.cvv = cvv;
     }
 
     public String getFechaVencimiento() {
