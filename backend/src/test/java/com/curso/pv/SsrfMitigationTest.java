@@ -34,4 +34,18 @@ class SsrfMitigationTest {
         var resScan = controlador.verificar("mysql", 3306);
         assertEquals(HttpStatus.FORBIDDEN, resScan.getStatusCode());
     }
+
+    @Test
+    void debeRechazarRutasYQueryStringsNoConfigurados() {
+        assertThrows(IllegalArgumentException.class,
+                () -> servicio.validarUrlPermitida("https://api.github.com/repos/attacker/path"));
+        assertThrows(IllegalArgumentException.class,
+                () -> servicio.validarUrlPermitida("https://api.exchangerate-api.com/v4/latest/USD?host=localhost"));
+    }
+
+    @Test
+    void debeDeshabilitarPostExternoArbitrario() {
+        assertThrows(IllegalArgumentException.class,
+                () -> servicio.enviarPost("https://api.github.com/", java.util.Map.of("dato", "prueba")));
+    }
 }

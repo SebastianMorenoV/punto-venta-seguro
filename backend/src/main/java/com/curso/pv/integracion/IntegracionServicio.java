@@ -2,9 +2,12 @@ package com.curso.pv.integracion;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URI;
 import java.util.HashMap;
@@ -17,15 +20,24 @@ public class IntegracionServicio {
 
     private static final Logger log = LoggerFactory.getLogger(IntegracionServicio.class);
 
-    // Mitigacion V-04 (CWE-918): lista blanca estricta de dominios permitidos para integraciones salientes
-    private static final Map<String, String> DOMINIOS_PERMITIDOS = Map.of(
-            "api.github.com", "https://api.github.com",
-            "api.exchangerate-api.com", "https://api.exchangerate-api.com"
-    );
+    // Los destinos que llegan a RestTemplate son constantes, nunca URLs del usuario.
+    private static final URI GITHUB_API_ROOT = URI.create("https://api.github.com/");
+    private static final URI EXCHANGE_RATES_USD = URI.create("https://api.exchangerate-api.com/v4/latest/USD");
 
     private static final Set<String> ESQUEMAS_PERMITIDOS = Set.of("https");
 
-    private final RestTemplate cliente = new RestTemplate();
+    private final RestTemplate cliente = crearClienteSinRedirecciones();
+
+    private RestTemplate crearClienteSinRedirecciones() {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                connection.setInstanceFollowRedirects(false);
+                super.prepareConnection(connection, httpMethod);
+            }
+        };
+        return new RestTemplate(requestFactory);
+    }
 
     public URI validarUrlPermitida(String url) {
         if (url == null || url.isBlank()) {
@@ -53,20 +65,20 @@ public class IntegracionServicio {
             throw new IllegalArgumentException("Solo se permite el puerto HTTPS estandar (443)");
         }
 
-        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
-        String baseSegura = DOMINIOS_PERMITIDOS.get(host);
-        if (baseSegura == null) {
-            throw new IllegalArgumentException("Destino no autorizado por la lista blanca de integraciones");
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("No se permiten query strings ni fragmentos en el destino");
         }
+
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        String ruta = uri.getRawPath() != null ? uri.getRawPath() : "";
+        URI destinoFijo = switch (host + ruta) {
+            case "api.github.com", "api.github.com/" -> GITHUB_API_ROOT;
+            case "api.exchangerate-api.com/v4/latest/USD" -> EXCHANGE_RATES_USD;
+            default -> throw new IllegalArgumentException("Destino no autorizado por la lista blanca de integraciones");
+        };
 
         validarIpNoInterna(host);
-
-        String ruta = uri.getRawPath() != null ? uri.getRawPath() : "";
-        if (ruta.contains("..")) {
-            throw new IllegalArgumentException("Ruta no permitida");
-        }
-
-        return URI.create(baseSegura + ruta);
+        return destinoFijo;
     }
 
     private void validarIpNoInterna(String host) {
@@ -117,7 +129,7 @@ public class IntegracionServicio {
             respuesta.put("estado", "OK");
             respuesta.put("longitud", cuerpo != null ? cuerpo.length() : 0);
         } catch (Exception error) {
-            log.warn("Error al consultar integracion externa host={}", destinoSeguro.getHost());
+            log.warn("No se pudo consultar la integracion externa autorizada");
             respuesta.put("host", destinoSeguro.getHost());
             respuesta.put("estado", "ERROR");
             respuesta.put("error", "Error al comunicarse con el servicio externo autorizado");
@@ -127,22 +139,7 @@ public class IntegracionServicio {
     }
 
     public Map<String, Object> enviarPost(String url, Map<String, Object> cuerpo) {
-        URI destinoSeguro = validarUrlPermitida(url);
-        Map<String, Object> respuesta = new HashMap<>();
-
-        try {
-            String resultado = cliente.postForObject(destinoSeguro, cuerpo, String.class);
-            respuesta.put("host", destinoSeguro.getHost());
-            respuesta.put("estado", "OK");
-            respuesta.put("longitud", resultado != null ? resultado.length() : 0);
-        } catch (Exception error) {
-            log.warn("Error al enviar POST a integracion externa host={}", destinoSeguro.getHost());
-            respuesta.put("host", destinoSeguro.getHost());
-            respuesta.put("estado", "ERROR");
-            respuesta.put("error", "Error al enviar datos al servicio externo autorizado");
-        }
-
-        return respuesta;
+        throw new IllegalArgumentException("Las integraciones POST externas estan deshabilitadas");
     }
 
     // Mitigacion V-04: deshabilitar el escaneo arbitrario de puertos internos
