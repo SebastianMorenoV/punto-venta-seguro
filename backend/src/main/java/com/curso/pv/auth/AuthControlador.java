@@ -46,7 +46,7 @@ public class AuthControlador {
         String password = credenciales.get("password");
 
         // Mitigacion V-03: nunca registrar contrasenas en los logs
-        log.info("Intento de login username={}", username);
+        log.info("Intento de autenticacion recibido");
 
         Authentication autenticacion = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(username, password));

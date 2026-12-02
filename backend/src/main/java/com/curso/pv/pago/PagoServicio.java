@@ -58,7 +58,7 @@ public class PagoServicio {
         String tarjetaEnmascarada = enmascararTarjeta(numeroTarjeta);
 
         // Mitigacion V-03: nunca escribir PAN, CVV ni credenciales de pasarela en logs
-        log.info("Procesando pago ventaId={} metodo={} tarjeta={}", ventaId, metodo, tarjetaEnmascarada);
+        log.info("Procesando pago solicitado");
 
         BigDecimal monto = datos.get("monto") != null
                 ? new BigDecimal(String.valueOf(datos.get("monto")))
