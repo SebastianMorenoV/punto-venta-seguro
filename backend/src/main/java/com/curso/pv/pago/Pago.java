@@ -1,6 +1,5 @@
 package com.curso.pv.pago;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -31,11 +30,6 @@ public class Pago {
     // Mitigacion V-03 / PCI-DSS: solo almacena numero enmascarado (ultimos 4 digitos)
     @Column(name = "numero_tarjeta")
     private String numeroTarjeta;
-
-    // Mitigacion V-03 / PCI-DSS: el CVV nunca se persiste ni se serializa
-    @JsonIgnore
-    @Column(name = "cvv")
-    private String cvv;
 
     @Column(name = "fecha_vencimiento")
     private String fechaVencimiento;
@@ -85,19 +79,22 @@ public class Pago {
     }
 
     public String getNumeroTarjeta() {
-        return numeroTarjeta;
+        return enmascararNumeroTarjeta(numeroTarjeta);
+    }
+
+    public static String enmascararNumeroTarjeta(String numeroTarjeta) {
+        if (numeroTarjeta == null || numeroTarjeta.isBlank()) {
+            return null;
+        }
+        String digitos = numeroTarjeta.replaceAll("\\D", "");
+        if (digitos.length() < 4) {
+            return "****";
+        }
+        return "****-****-****-" + digitos.substring(digitos.length() - 4);
     }
 
     public void setNumeroTarjeta(String numeroTarjeta) {
         this.numeroTarjeta = numeroTarjeta;
-    }
-
-    public String getCvv() {
-        return cvv;
-    }
-
-    public void setCvv(String cvv) {
-        this.cvv = cvv;
     }
 
     public String getFechaVencimiento() {

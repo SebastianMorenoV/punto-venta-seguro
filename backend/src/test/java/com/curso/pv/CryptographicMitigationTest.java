@@ -79,4 +79,13 @@ class CryptographicMitigationTest {
         assertFalse(servicio.configuracionPasarela().containsKey("apiKey"));
         assertFalse(servicio.configuracionPasarela().containsKey("apiSecret"));
     }
+
+    @Test
+    void pagoDebeEnmascararPanDeRegistrosExistentesAlSerializarse() {
+        Pago pagoExistente = new Pago();
+        pagoExistente.setNumeroTarjeta("4111111111111111");
+
+        assertEquals("****-****-****-1111", pagoExistente.getNumeroTarjeta());
+        assertNotEquals("4111111111111111", pagoExistente.getNumeroTarjeta());
+    }
 }

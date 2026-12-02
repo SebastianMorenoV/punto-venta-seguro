@@ -69,8 +69,6 @@ public class PagoServicio {
         pago.setMetodo(metodo);
         pago.setTitular(titular);
         pago.setNumeroTarjeta(tarjetaEnmascarada);
-        // Mitigacion PCI-DSS: el CVV nunca se almacena en base de datos
-        pago.setCvv(null);
         pago.setFechaVencimiento(vencimiento);
         pago.setMonto(monto);
         pago.setEstado("APROBADO");
@@ -119,14 +117,6 @@ public class PagoServicio {
     }
 
     public static String enmascararTarjeta(String numeroTarjeta) {
-        if (numeroTarjeta == null || numeroTarjeta.isBlank()) {
-            return null;
-        }
-        String soloDigitos = numeroTarjeta.replaceAll("\\D", "");
-        if (soloDigitos.length() < 4) {
-            return "****";
-        }
-        String ultimos4 = soloDigitos.substring(soloDigitos.length() - 4);
-        return "****-****-****-" + ultimos4;
+        return Pago.enmascararNumeroTarjeta(numeroTarjeta);
     }
 }
