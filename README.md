@@ -1,109 +1,81 @@
-# punto-venta-no-seguro
-Proyecto de un punto de venta para el curso de cyberseguridad aplicada que tiene todas las vulnerabilidades típicas de una aplicación web. Esta dividido en backend desarrollado con SpringBoot 4.1.0 + Java 21. El frontend con React 19 + Vite 6. La base de datos es MySQL 8.4 y se implementa mediante Docker y Docker compose
+# Punto de Venta Seguro
 
-# Arquitectura
+Aplicación de punto de venta para el proyecto final de ciberseguridad. Incluye una API con Spring Boot y Java 21, una interfaz React con Vite y una base de datos MySQL 8.4. Docker Compose levanta los servicios para desarrollo local.
 
-```
-punto-venta-no-seguro/
-├─ docker-compose.yml       # mysql + backend + frontend + adminer
-├─ .env.example
-├─ backend/                 # Spring Boot 4.1.0 + Java 21 (Maven Wrapper)
-├─ frontend/                # React 19 + Vite 6
-├─ database/                # init.sql (esquema) + seed.sql (datos)
-└─ docs/                    # VULNERABILIDADES.md (catálogo con ejemplos)
-```
+> **Estado de seguridad:** estas instrucciones describen la configuración endurecida prevista por las mitigaciones V-01 a V-05. Para que el arranque con `.env` y los controles descritos estén activos, usa una versión de `main` que ya incluya los PR de hardening correspondientes.
 
-## Puesta en marcha
+## Requisitos
 
-```bash
-docker compose up --build
-```
+- Docker Desktop con Docker Compose
+- Git
 
-| Servicio | URL | Credenciales |
-|---|---|---|
-| Frontend | http://localhost:5173 | - |
-| Backend API | http://localhost:8080/api/salud | - |
-| Adminer (BD) | http://localhost:8081 | servidor `mysql`, usuario `root`, password `root123` |
-| MySQL (host) | localhost:3307 | `root` / `root123` |
+## Arranque local
 
-Usuarios sembrados (VULNERABILIDAD: passwords en texto plano):
-- `admin` / `admin` (ADMIN)
-- `vendedor` / `vendedor` (VENDEDOR)
-- `cajero` / `cajero` (VENDEDOR)
-- `admin2` / `123456` (ADMIN)
+1. Clona el repositorio y entra al directorio:
 
-Para reiniciar la base de datos desde cero hay que borrar el volumen:
-```bash
-docker compose down -v
-```
+   ```bash
+   git clone https://github.com/SebastianMorenoV/punto-venta-seguro.git
+   cd punto-venta-seguro
+   ```
 
-## Módulos
+2. Crea tu archivo local de variables de entorno:
 
-| Módulo | Endpoints | Qué incluye |
-|---|---|---|
-| Autenticación | `/api/auth/*` | login, registro, logout, sesión, cookie `PVSESSION` |
-| Usuarios | `/api/usuarios/*` | alta, edición, borrado, cambio de contraseña, búsqueda SQLi |
-| Productos | `/api/productos/*` | catálogo, categorías, carga de imagen, stock |
-| Categorías | `/api/categorias/*` | listado, búsqueda y alta |
-| Clientes | `/api/clientes/*` | CRUD y búsqueda |
-| Punto de venta | `/api/ventas/*` | carrito en sesión, checkout, anulación, facturas |
-| Inventario | `/api/ventas/inventario/*` | entradas, salidas y Kardex |
-| Pagos | `/api/pagos/*` | cobro simulado, consulta por tarjeta |
-| Reportes | `/api/reportes/*` | resumen, ventas, export HTML/CSV, estructura de la BD |
-| Integraciones | `/api/integraciones/*` | consulta y envío de datos a URLs arbitrarias |
-| Configuración | `/api/configuracion/*`, `/api/diagnostico` | variables y secretos del sistema |
+   ```bash
+   cp .env.example .env
+   ```
 
-Los movimientos quedan registrados en la tabla `auditoria` (VULNERABILIDAD: se
-guarda en texto plano y se inserta directo desde los servicios, sin control de
-acceso).
+   En PowerShell puedes usar `Copy-Item .env.example .env`.
 
-Frontend: React 19 con rutas para login, registro, dashboard, catálogo, clientes,
-punto de venta, pagos, facturas, reportes, usuarios y diagnóstico. Nginx sirve la
-build y hace proxy de `/api` al backend, de modo que la sesión viaja por cookie.
+3. Edita `.env`. Define valores únicos y robustos para `MYSQL_ROOT_PASSWORD`, `MYSQL_APP_PASSWORD` y `JWT_SECRET`. Mantén `MYSQL_APP_USER` y `DB_USER` con el mismo usuario, y `MYSQL_APP_PASSWORD` y `DB_PASSWORD` con la misma contraseña. No uses contraseñas reales de otros servicios.
 
-## Desarrollo local (fuera de Docker)
+   Las credenciales de pasarela, SMTP y facturación solo hacen falta si vas a probar esas integraciones. No agregues el archivo `.env` al repositorio: contiene secretos y está excluido por `.gitignore`.
 
-```bash
-# backend (necesita MySQL escuchando en localhost:3307)
-cd backend && ./mvnw spring-boot:run
+4. Construye e inicia los servicios:
 
-# frontend
-cd frontend && npm install && npm run dev
-```
+   ```bash
+   docker compose up --build
+   ```
 
-El `.env.example` documenta las credenciales. En esta versión el backend las
-tiene escritas en `application.yml` (VULNERABILIDAD: configuración en código).
+   Direcciones locales:
 
-# Vulnerabilidades típicas que el proyecto tiene:
-- No sanitiza los datos en el envío desde el frontend
-- No sanitiza los datos en la recepción en el backend
-- Broken Access Control
-- Permite SQL Injection
-- Permite XSS (Cross-Site Scripting) 
-- No implementa políticas de Seguridad de Contenido como prevención.
-- Permite SSRF (Server-Side Request Forgery).
-- Expone de datos sensibles.
-- No maneja excepciones adecuadamente.
-- Expone el Stack Trace a los clientes cuando ocurre una falla.
-- No realizar logging seguro.
-- No aplica cifrado en reposo.
-- No gestiona de forma segura las sesiones.
-- Maneja las variables de configuración directamente en código.
-- Utiliza el usuario root para conectarse con la bd
-- Permite manipular el precio de los productos desde el carrito
-- Path traversal en la carga de imágenes de producto
-- Contraseñas viajando en la URL
+   | Servicio | Dirección |
+   |---|---|
+   | Interfaz web | http://localhost:5173 |
+   | API de salud | http://localhost:8080/api/salud |
+   | MySQL desde el host | `localhost:3307` |
 
+   Los puertos se pueden cambiar con `PUERTO_FRONTEND`, `PUERTO_BACKEND` y `PUERTO_MYSQL` en `.env`. En la configuración endurecida, los puertos de la aplicación se publican solo en la interfaz local.
 
+Para detener los servicios, usa `docker compose down`. Para borrar también los datos de MySQL y volver a inicializar la base, usa `docker compose down -v`; ese comando elimina el volumen de la base de datos.
 
-```bash
-# SQLi: descargar usuarios y contraseñas desde el buscador
-curl "http://localhost:8080/api/usuarios/buscar?texto=%25%27%20UNION%20SELECT%20id%2Cusername%2Cpassword%2Cnombre%2Cemail%2Crol%2Cactivo%2CNOW()%2CNOW()%20FROM%20usuarios%20--%20"
+## Roles y acceso
 
-# SSRF: el backend consulta una URL interna
-curl -X POST "http://localhost:8080/api/integraciones/consultar-url?url=http://localhost:8080/api/salud"
+La aplicación convierte los roles almacenados en la base de datos en autoridades de Spring Security:
 
-# BAC: anular una venta sin autenticación
-curl -X POST "http://localhost:8080/api/ventas/1/anular?motivo=hack"
-```
+- `ADMIN` → `ROL_ADMIN`
+- `VENDEDOR` → `ROL_VENDEDOR`
 
+El alta pública asigna el rol mínimo de vendedor. El rol de administrador debe reservarse a cuentas autorizadas y asignarse de forma controlada; no habilites privilegios de administrador desde el registro público. Las contraseñas de cuentas deben almacenarse con BCrypt.
+
+## Integraciones externas
+
+Las solicitudes salientes deben limitarse a los destinos HTTPS autorizados por la aplicación. No habilites consultas a URLs arbitrarias ni a direcciones locales, privadas o de metadatos. Las claves de pasarela, SMTP y facturación se configuran mediante variables de entorno, nunca directamente en el código.
+
+## CI y análisis de seguridad
+
+Los cambios propuestos mediante pull request ejecutan los workflows del repositorio:
+
+- **Backend Build & Test:** compila el backend y ejecuta las pruebas JUnit.
+- **Frontend Build & Audit:** instala dependencias de forma reproducible, construye el frontend y ejecuta la auditoría de npm.
+- **CodeQL (java-kotlin)** y **CodeQL (javascript-typescript):** analizan el código en busca de vulnerabilidades.
+
+La rama `main` está protegida: los cambios deben entrar mediante pull request, con aprobación de otro integrante y los checks requeridos en verde. Si CodeQL reporta alertas nuevas, revisa y corrige los hallazgos antes del merge. Los workflows están en `.github/workflows/`.
+
+## Componentes
+
+- `backend/`: API REST en Spring Boot.
+- `frontend/`: aplicación web en React y Vite.
+- `database/`: esquema y datos iniciales de MySQL.
+- `docker-compose.yml`: servicios locales.
+
+El sistema cubre autenticación, usuarios, productos, categorías, clientes, ventas, inventario, pagos, reportes, integraciones y configuración.
